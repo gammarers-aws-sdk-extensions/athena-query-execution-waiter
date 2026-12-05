@@ -157,3 +157,23 @@ export class AthenaQueryExecutionWaiterUnsupportedStateError extends AthenaQuery
     Object.setPrototypeOf(this, AthenaQueryExecutionWaiterUnsupportedStateError.prototype);
   }
 }
+
+/**
+ * Thrown when `timeoutMs` or `waitIntervalMs` is not a finite number greater than 0.
+ *
+ * Checked at the start of `wait()` on the resolved values. The message names the field.
+ */
+export class AthenaQueryExecutionWaiterValidateError extends AthenaQueryExecutionWaiterError {
+
+  override readonly name: string = 'AthenaQueryExecutionWaiterValidateError';
+
+  /**
+   * Creates an error for an invalid wait duration.
+   *
+   * @param message Validation message naming `timeoutMs` or `waitIntervalMs`
+   */
+  constructor(message: string) {
+    super(message);
+    Object.setPrototypeOf(this, AthenaQueryExecutionWaiterValidateError.prototype);
+  }
+}

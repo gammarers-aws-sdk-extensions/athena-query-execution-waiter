@@ -11,7 +11,7 @@ A small library that waits for an AWS Athena query execution to complete. It rep
 
 - Waits on `GetQueryExecution` until the run finishes or an **overall wall-clock timeout** is exceeded (separate from **wait interval**). The timeout and `AbortSignal` also apply while a status check is in flight.
 - Configurable **overall timeout**, **wait interval**, and **`AbortSignal`** cancellation via `wait()` options; default overall cap is **`DEFAULT_TIMEOUT_MS`** (2 minutes).
-- Typed errors: **`AthenaQueryExecutionWaiterTimeoutError`**, **`AthenaQueryExecutionWaiterAbortedError`**, **`AthenaQueryExecutionWaiterStateError`** (failed or cancelled runs), **`AthenaQueryExecutionWaiterMissingStateError`**, **`AthenaQueryExecutionWaiterUnsupportedStateError`**.
+- Typed errors: **`AthenaQueryExecutionWaiterTimeoutError`**, **`AthenaQueryExecutionWaiterAbortedError`**, **`AthenaQueryExecutionWaiterStateError`** (failed or cancelled runs), **`AthenaQueryExecutionWaiterMissingStateError`**, **`AthenaQueryExecutionWaiterUnsupportedStateError`**, **`AthenaQueryExecutionWaiterValidateError`** (non-finite or non-positive `timeoutMs` or `waitIntervalMs`).
 - Timeout errors include **`queryExecutionId`**, **`elapsedTime`**, and **`timeoutMs`** (in both properties and the message) so timeouts can be correlated in mixed logs.
 - A missing or unknown execution state fails on that status check.
 - Built for **AWS SDK for JavaScript v3** (`@aws-sdk/client-athena`).
@@ -160,6 +160,7 @@ Catch a concrete subclass before the abstract base `AthenaQueryExecutionWaiterEr
 | `AthenaQueryExecutionWaiterStateError` | State is `FAILED` or `CANCELLED`. The message says failed or cancelled according to that state. Properties: `state`, `reason` (`unknown` when Athena omits it or returns an empty string). |
 | `AthenaQueryExecutionWaiterMissingStateError` | `QueryExecution`, `Status`, or `State` is missing. Fails on that status check. Property: `detail`. |
 | `AthenaQueryExecutionWaiterUnsupportedStateError` | `State` is not a known `QueryExecutionState`. Fails on that status check. Property: `state`. |
+| `AthenaQueryExecutionWaiterValidateError` | Resolved `timeoutMs` or `waitIntervalMs` is not a finite number greater than 0. Thrown at the start of `wait()`, before the first status check. When both are invalid, the message names `timeoutMs`. |
 
 ## Options
 
@@ -169,7 +170,7 @@ Passed to `new AthenaQueryExecutionWaiter(client, options?)`.
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `waitIntervalMs` | `number` (optional) | Default milliseconds **between** `GetQueryExecution` calls when `wait()` omits `waitIntervalMs`. Each sleep is capped at the time remaining in the overall timeout. Default: `1000`. |
+| `waitIntervalMs` | `number` (optional) | Default milliseconds **between** `GetQueryExecution` calls when `wait()` omits `waitIntervalMs`. Each sleep is capped at the time remaining in the overall timeout. Must be a finite number greater than 0. An invalid value throws `AthenaQueryExecutionWaiterValidateError` when `wait()` uses it. Default: `1000`. |
 
 ### `AthenaQueryExecutionWaitOptions` (`wait()`)
 
@@ -177,8 +178,8 @@ Passed to `wait(queryExecutionId, waitOptions?)`.
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `timeoutMs` | `number` (optional) | **Overall** wall-clock timeout in ms from the start of `wait()` until a terminal state. An in-flight `GetQueryExecution` is aborted when this limit is reached. Default: `DEFAULT_TIMEOUT_MS` (**2 minutes**). |
-| `waitIntervalMs` | `number` (optional) | Milliseconds **between** status checks for this call. Each sleep is capped at the time remaining in the overall timeout. Default: constructor’s `waitIntervalMs` or `1000`. |
+| `timeoutMs` | `number` (optional) | **Overall** wall-clock timeout in ms from the start of `wait()` until a terminal state. An in-flight `GetQueryExecution` is aborted when this limit is reached. Must be a finite number greater than 0. An invalid value throws `AthenaQueryExecutionWaiterValidateError` at the start of `wait()`. Default: `DEFAULT_TIMEOUT_MS` (**2 minutes**). |
+| `waitIntervalMs` | `number` (optional) | Milliseconds **between** status checks for this call. Each sleep is capped at the time remaining in the overall timeout. Must be a finite number greater than 0. An invalid value throws `AthenaQueryExecutionWaiterValidateError` at the start of `wait()`. Default: constructor’s `waitIntervalMs` or `1000`. |
 | `signal` | `AbortSignal` (optional) | When aborted, waiting stops and `AthenaQueryExecutionWaiterAbortedError` is thrown, including during an in-flight `GetQueryExecution`. |
 
 ## Requirements

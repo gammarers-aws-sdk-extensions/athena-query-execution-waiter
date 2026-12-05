@@ -15,4 +15,5 @@ export {
   AthenaQueryExecutionWaiterStateError,
   AthenaQueryExecutionWaiterTimeoutError,
   AthenaQueryExecutionWaiterUnsupportedStateError,
+  AthenaQueryExecutionWaiterValidateError,
 } from './core/errors';

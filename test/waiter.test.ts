@@ -6,6 +6,7 @@ import {
   AthenaQueryExecutionWaiterStateError,
   AthenaQueryExecutionWaiterTimeoutError,
   AthenaQueryExecutionWaiterUnsupportedStateError,
+  AthenaQueryExecutionWaiterValidateError,
 } from '../src/index';
 
 /**
@@ -426,6 +427,132 @@ describe('AthenaQueryExecutionWaiter', () => {
 
       await expect(pending).rejects.toBeInstanceOf(AthenaQueryExecutionWaiterAbortedError);
       expect(abortSignal?.aborted).toBe(true);
+    });
+
+    const nonPositiveOrNonFiniteMs = [
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      0,
+      -1,
+    ];
+
+    it.each(nonPositiveOrNonFiniteMs)(
+      'should throw AthenaQueryExecutionWaiterValidateError when timeoutMs is %p',
+      async (timeoutMs) => {
+        const mockSend = jest.fn();
+        const client = asClient(mockSend);
+        const waiter = new AthenaQueryExecutionWaiter(client);
+
+        let err: unknown;
+        try {
+          await waiter.wait(queryExecutionId, { timeoutMs });
+        } catch (e) {
+          err = e;
+        }
+        expect(err).toBeInstanceOf(AthenaQueryExecutionWaiterValidateError);
+        expect((err as Error).message).toBe('timeoutMs must be a finite number greater than 0');
+        expect(mockSend).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(nonPositiveOrNonFiniteMs)(
+      'should throw AthenaQueryExecutionWaiterValidateError when waitIntervalMs is %p',
+      async (waitIntervalMs) => {
+        const mockSend = jest.fn();
+        const client = asClient(mockSend);
+        const waiter = new AthenaQueryExecutionWaiter(client);
+
+        let err: unknown;
+        try {
+          await waiter.wait(queryExecutionId, { waitIntervalMs });
+        } catch (e) {
+          err = e;
+        }
+        expect(err).toBeInstanceOf(AthenaQueryExecutionWaiterValidateError);
+        expect((err as Error).message).toBe('waitIntervalMs must be a finite number greater than 0');
+        expect(mockSend).not.toHaveBeenCalled();
+      },
+    );
+
+    it('should reject a non-finite constructor waitIntervalMs when wait() does not override it', async () => {
+      const mockSend = jest.fn();
+      const client = asClient(mockSend);
+      const waiter = new AthenaQueryExecutionWaiter(client, { waitIntervalMs: Number.NaN });
+
+      let err: unknown;
+      try {
+        await waiter.wait(queryExecutionId);
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(AthenaQueryExecutionWaiterValidateError);
+      expect((err as Error).message).toBe('waitIntervalMs must be a finite number greater than 0');
+      expect(mockSend).not.toHaveBeenCalled();
+    });
+
+    it('should use a positive per-call waitIntervalMs when the constructor default is invalid', async () => {
+      const mockSend = jest.fn().mockResolvedValue({
+        QueryExecution: {
+          Status: { State: QueryExecutionState.SUCCEEDED },
+        },
+      });
+      const client = asClient(mockSend);
+      const waiter = new AthenaQueryExecutionWaiter(client, { waitIntervalMs: -1 });
+
+      const result = await waiter.wait(queryExecutionId, { waitIntervalMs: 10 });
+
+      expect(result).toBe(QueryExecutionState.SUCCEEDED);
+      expect(mockSend).toHaveBeenCalledTimes(1);
+    });
+
+    it('should name timeoutMs when timeoutMs and waitIntervalMs are both invalid', async () => {
+      const mockSend = jest.fn();
+      const client = asClient(mockSend);
+      const waiter = new AthenaQueryExecutionWaiter(client);
+
+      let err: unknown;
+      try {
+        await waiter.wait(queryExecutionId, { timeoutMs: Number.NaN, waitIntervalMs: -5 });
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(AthenaQueryExecutionWaiterValidateError);
+      expect((err as Error).message).toBe('timeoutMs must be a finite number greater than 0');
+      expect(mockSend).not.toHaveBeenCalled();
+    });
+
+    it('should reject an invalid timeoutMs before an already aborted signal', async () => {
+      const mockSend = jest.fn();
+      const client = asClient(mockSend);
+      const waiter = new AthenaQueryExecutionWaiter(client);
+      const controller = new AbortController();
+      controller.abort();
+
+      let err: unknown;
+      try {
+        await waiter.wait(queryExecutionId, { timeoutMs: Number.NaN, signal: controller.signal });
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(AthenaQueryExecutionWaiterValidateError);
+      expect((err as Error).message).toBe('timeoutMs must be a finite number greater than 0');
+      expect(mockSend).not.toHaveBeenCalled();
+    });
+
+    it('should accept a fractional timeoutMs and waitIntervalMs', async () => {
+      const mockSend = jest.fn().mockResolvedValue({
+        QueryExecution: {
+          Status: { State: QueryExecutionState.SUCCEEDED },
+        },
+      });
+      const client = asClient(mockSend);
+      const waiter = new AthenaQueryExecutionWaiter(client);
+
+      const result = await waiter.wait(queryExecutionId, { timeoutMs: 0.5, waitIntervalMs: 0.5 });
+
+      expect(result).toBe(QueryExecutionState.SUCCEEDED);
+      expect(mockSend).toHaveBeenCalledTimes(1);
     });
   });
 });

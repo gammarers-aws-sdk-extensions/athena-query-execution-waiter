@@ -10,6 +10,7 @@ import {
   AthenaQueryExecutionWaiterStateError,
   AthenaQueryExecutionWaiterTimeoutError,
   AthenaQueryExecutionWaiterUnsupportedStateError,
+  AthenaQueryExecutionWaiterValidateError,
 } from './core/errors';
 import {
   classifyQueryExecutionWait,
@@ -44,6 +45,28 @@ const ensureNotAborted = (signal?: AbortSignal): void => {
   if (signal?.aborted) {
     throw new AthenaQueryExecutionWaiterAbortedError(signal);
   }
+};
+
+/**
+ * Rejects a duration that cannot bound a wait.
+ *
+ * `NaN` never compares as greater than an elapsed time, and a non-positive
+ * interval makes `setTimeout` wait nothing. The message names `field` only.
+ *
+ * @param value Resolved `timeoutMs` or `waitIntervalMs`
+ * @param field Option name included in the validation message
+ * @throws AthenaQueryExecutionWaiterValidateError When `value` is not a finite number greater than 0
+ */
+const assertPositiveFiniteMilliseconds = (
+  value: number,
+  field: 'timeoutMs' | 'waitIntervalMs',
+): void => {
+  if (Number.isFinite(value) && value > 0) {
+    return;
+  }
+  throw new AthenaQueryExecutionWaiterValidateError(
+    `${field} must be a finite number greater than 0`,
+  );
 };
 
 /**
@@ -188,6 +211,9 @@ export interface AthenaQueryExecutionWaiterOptions {
    * that omit `waitIntervalMs`.
    * Increase for long-running queries to reduce API calls.
    * Each sleep is capped at the time remaining in the overall timeout.
+   * Must be a finite number greater than 0. When `wait()` uses this default, an
+   * invalid value throws {@link AthenaQueryExecutionWaiterValidateError} before
+   * the first status check.
    * Defaults to `1000` when omitted.
    */
   waitIntervalMs?: number;
@@ -199,6 +225,8 @@ export interface AthenaQueryExecutionWaitOptions {
    * Overall wall-clock timeout in milliseconds for this wait (from the start of `wait()`
    * until a terminal state). Not the delay between status checks.
    * An in-flight `GetQueryExecution` is aborted when this limit is reached.
+   * Must be a finite number greater than 0. Otherwise `wait()` throws
+   * {@link AthenaQueryExecutionWaiterValidateError} before the first status check.
    * Defaults to {@link DEFAULT_TIMEOUT_MS} when omitted.
    */
   timeoutMs?: number;
@@ -206,6 +234,8 @@ export interface AthenaQueryExecutionWaitOptions {
    * Wait interval in milliseconds between status checks for this wait.
    * Overrides the waiter's default wait interval when specified.
    * Each sleep is capped at the time remaining in the overall timeout.
+   * Must be a finite number greater than 0. Otherwise `wait()` throws
+   * {@link AthenaQueryExecutionWaiterValidateError} before the first status check.
    */
   waitIntervalMs?: number;
   /**
@@ -253,6 +283,8 @@ export class AthenaQueryExecutionWaiter {
    * @param queryExecutionId Query execution ID returned by `StartQueryExecution`
    * @param waitOptions Optional per-call settings (`timeoutMs`, `waitIntervalMs`, `signal`)
    * @returns `QueryExecutionState.SUCCEEDED` when the query completes successfully
+   * @throws AthenaQueryExecutionWaiterValidateError When the resolved `timeoutMs` or `waitIntervalMs`
+   * is not a finite number greater than 0. When both are invalid, the message names `timeoutMs`.
    * @throws AthenaQueryExecutionWaiterTimeoutError When the overall wait exceeds the effective timeout,
    * including when `GetQueryExecution` does not return before that deadline.
    * The error includes `queryExecutionId`, `elapsedTime`, and `timeoutMs`
@@ -268,6 +300,8 @@ export class AthenaQueryExecutionWaiter {
   ): Promise<QueryExecutionState> {
     const effectiveTimeoutMs = waitOptions?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const waitIntervalMs = waitOptions?.waitIntervalMs ?? this.defaultWaitIntervalMs;
+    assertPositiveFiniteMilliseconds(effectiveTimeoutMs, 'timeoutMs');
+    assertPositiveFiniteMilliseconds(waitIntervalMs, 'waitIntervalMs');
     const signal = waitOptions?.signal;
     const startTime = Date.now();
 
