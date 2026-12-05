@@ -21,7 +21,7 @@ A small library that waits for an AWS Athena query execution to complete. It rep
 
 Pass the query execution ID from `StartQueryExecution` to `wait()`, along with your `AthenaClient`. The waiter calls `GetQueryExecution`, then waits up to `waitIntervalMs` while the state is **QUEUED** or **RUNNING**. That sleep is capped at the time remaining in the overall timeout.
 
-**SUCCEEDED** is returned. **FAILED** and **CANCELLED** throw `AthenaQueryExecutionWaiterStateError`. If the overall wait exceeds `timeoutMs` or `DEFAULT_TIMEOUT_MS`, including while `GetQueryExecution` has not returned, the waiter aborts that call and throws `AthenaQueryExecutionWaiterTimeoutError`. An aborted `AbortSignal` aborts an in-flight `GetQueryExecution` and throws `AthenaQueryExecutionWaiterAbortedError`.
+**SUCCEEDED** is returned. **FAILED** and **CANCELLED** throw `AthenaQueryExecutionWaiterStateError`. If the overall wait exceeds `timeoutMs` or `DEFAULT_TIMEOUT_MS`, including while `GetQueryExecution` has not returned, the waiter aborts that call and throws `AthenaQueryExecutionWaiterTimeoutError`. An aborted `AbortSignal` aborts an in-flight `GetQueryExecution` and throws `AthenaQueryExecutionWaiterAbortedError`. A status that already came back as terminal, missing, or unsupported is reported instead of that abort.
 
 ## Installation
 
@@ -133,7 +133,7 @@ try {
 // Elsewhere: controller.abort();
 ```
 
-Waiting stops when the signal is aborted—before the next status check, while `GetQueryExecution` is in flight, after a status check returns, or during the wait interval.
+Waiting stops when the signal is aborted—before the next status check, while `GetQueryExecution` is in flight, after a status check that is still **QUEUED** or **RUNNING**, or during the wait interval. A returned terminal state, missing status, or unsupported state is reported instead.
 
 ### Retries and throttling
 
@@ -156,7 +156,7 @@ Catch a concrete subclass before the abstract base `AthenaQueryExecutionWaiterEr
 | Error | When |
 |--------|------|
 | `AthenaQueryExecutionWaiterTimeoutError` | Overall wait exceeded `timeoutMs` or `DEFAULT_TIMEOUT_MS`, including a `GetQueryExecution` call that does not return in time. Properties: `queryExecutionId`, `elapsedTime`, `timeoutMs`. |
-| `AthenaQueryExecutionWaiterAbortedError` | `AbortSignal` aborted, including during an in-flight `GetQueryExecution`. Property: `signal`. |
+| `AthenaQueryExecutionWaiterAbortedError` | `AbortSignal` aborted while the execution is still in progress, including during an in-flight `GetQueryExecution` or after a **QUEUED** or **RUNNING** status. A returned terminal, missing, or unsupported status is reported instead. Property: `signal`. |
 | `AthenaQueryExecutionWaiterStateError` | State is `FAILED` or `CANCELLED`. The message says failed or cancelled according to that state. Properties: `state`, `reason` (`unknown` when Athena omits it or returns an empty string). |
 | `AthenaQueryExecutionWaiterMissingStateError` | `QueryExecution`, `Status`, or `State` is missing. Fails on that status check. Property: `detail`. |
 | `AthenaQueryExecutionWaiterUnsupportedStateError` | `State` is not a known `QueryExecutionState`. Fails on that status check. Property: `state`. |
@@ -180,7 +180,7 @@ Passed to `wait(queryExecutionId, waitOptions?)`.
 |--------|------|-------------|
 | `timeoutMs` | `number` (optional) | **Overall** wall-clock timeout in ms from the start of `wait()` until a terminal state. An in-flight `GetQueryExecution` is aborted when this limit is reached. Must be a finite number greater than 0. An invalid value throws `AthenaQueryExecutionWaiterValidateError` at the start of `wait()`. Default: `DEFAULT_TIMEOUT_MS` (**2 minutes**). |
 | `waitIntervalMs` | `number` (optional) | Milliseconds **between** status checks for this call. Each sleep is capped at the time remaining in the overall timeout. Must be a finite number greater than 0. An invalid value throws `AthenaQueryExecutionWaiterValidateError` at the start of `wait()`. Default: constructor’s `waitIntervalMs` or `1000`. |
-| `signal` | `AbortSignal` (optional) | When aborted, waiting stops and `AthenaQueryExecutionWaiterAbortedError` is thrown, including during an in-flight `GetQueryExecution`. |
+| `signal` | `AbortSignal` (optional) | When aborted, waiting stops and `AthenaQueryExecutionWaiterAbortedError` is thrown while the execution is still in progress, including during an in-flight `GetQueryExecution`. A returned terminal, missing, or unsupported status is reported instead. |
 
 ## Requirements
 

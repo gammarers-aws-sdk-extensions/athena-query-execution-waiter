@@ -239,10 +239,11 @@ export interface AthenaQueryExecutionWaitOptions {
    */
   waitIntervalMs?: number;
   /**
-   * Optional abort signal. When aborted, waiting stops immediately and
+   * Optional abort signal. When aborted, waiting stops and
    * {@link AthenaQueryExecutionWaiterAbortedError} is thrown—before the next status
-   * check, while `GetQueryExecution` is in flight, after a status check returns,
-   * or during the wait interval.
+   * check, while `GetQueryExecution` is in flight, after a status check that is still
+   * `QUEUED` or `RUNNING`, or during the wait interval.
+   * A returned terminal state, missing status, or unsupported state is reported instead.
    */
   signal?: AbortSignal;
 }
@@ -288,8 +289,9 @@ export class AthenaQueryExecutionWaiter {
    * @throws AthenaQueryExecutionWaiterTimeoutError When the overall wait exceeds the effective timeout,
    * including when `GetQueryExecution` does not return before that deadline.
    * The error includes `queryExecutionId`, `elapsedTime`, and `timeoutMs`
-   * @throws AthenaQueryExecutionWaiterAbortedError When `waitOptions.signal` is aborted,
-   * including during an in-flight `GetQueryExecution`
+   * @throws AthenaQueryExecutionWaiterAbortedError When `waitOptions.signal` is aborted
+   * while the execution is still in progress, including during an in-flight `GetQueryExecution`.
+   * A returned terminal state, missing status, or unsupported state is reported instead.
    * @throws AthenaQueryExecutionWaiterStateError When the final state is `FAILED` or `CANCELLED`
    * @throws AthenaQueryExecutionWaiterMissingStateError When `QueryExecution`, `Status`, or `State` is missing
    * @throws AthenaQueryExecutionWaiterUnsupportedStateError When `State` is not a known {@link QueryExecutionState}
@@ -326,10 +328,11 @@ export class AthenaQueryExecutionWaiter {
         startTime,
         effectiveTimeoutMs,
       );
-      ensureNotAborted(signal);
-
       outcome = classifyQueryExecutionWait(res);
       if (shouldContinueWaiting(outcome)) {
+        // Keep a terminal, missing, or unsupported status. Abort only while Athena
+        // still reports QUEUED or RUNNING.
+        ensureNotAborted(signal);
         // Do not sleep a full `waitIntervalMs` when less than that remains before
         // the overall deadline. A long interval would otherwise end about one
         // interval after `timeoutMs`.

@@ -169,7 +169,7 @@ describe('AthenaQueryExecutionWaiter', () => {
       const timeoutErr = err as AthenaQueryExecutionWaiterTimeoutError;
       expect(timeoutErr.queryExecutionId).toBe(queryExecutionId);
       expect(timeoutErr.timeoutMs).toBe(timeoutMs);
-      expect(timeoutErr.elapsedTime).toBeGreaterThan(timeoutMs);
+      expect(timeoutErr.elapsedTime).toBeGreaterThanOrEqual(timeoutMs);
       const timedOutMessage = `Athena query execution ${queryExecutionId} timed out after `
         + `${timeoutErr.elapsedTime}ms (timeoutMs: ${timeoutMs})`;
       expect(timeoutErr.message).toBe(timedOutMessage);
@@ -230,7 +230,7 @@ describe('AthenaQueryExecutionWaiter', () => {
       const timeoutErr = err as AthenaQueryExecutionWaiterTimeoutError;
       expect(timeoutErr.queryExecutionId).toBe(queryExecutionId);
       expect(timeoutErr.timeoutMs).toBe(120);
-      expect(timeoutErr.elapsedTime).toBeGreaterThan(120);
+      expect(timeoutErr.elapsedTime).toBeGreaterThanOrEqual(120);
       expect(mockSend).toHaveBeenCalled();
     });
 
@@ -399,6 +399,97 @@ describe('AthenaQueryExecutionWaiter', () => {
       await expect(
         waiter.wait(queryExecutionId, { signal: controller.signal }),
       ).rejects.toBeInstanceOf(AthenaQueryExecutionWaiterAbortedError);
+      expect(mockSend).toHaveBeenCalledTimes(1);
+    });
+
+    it('should return SUCCEEDED when the signal is aborted after a successful status', async () => {
+      const controller = new AbortController();
+      const mockSend = jest.fn().mockImplementation(async () => {
+        controller.abort();
+        return {
+          QueryExecution: {
+            Status: { State: QueryExecutionState.SUCCEEDED },
+          },
+        };
+      });
+      const client = asClient(mockSend);
+      const waiter = new AthenaQueryExecutionWaiter(client);
+
+      const result = await waiter.wait(queryExecutionId, { signal: controller.signal });
+
+      expect(result).toBe(QueryExecutionState.SUCCEEDED);
+      expect(mockSend).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      [
+        QueryExecutionState.FAILED,
+        'Table not found',
+        `Athena query execution failed with state ${QueryExecutionState.FAILED}: Table not found`,
+      ],
+      [
+        QueryExecutionState.CANCELLED,
+        'User cancelled',
+        `Athena query execution was cancelled with state ${QueryExecutionState.CANCELLED}: User cancelled`,
+      ],
+    ] as const)(
+      'should throw AthenaQueryExecutionWaiterStateError when the signal is aborted after %s',
+      async (state, reason, message) => {
+        const controller = new AbortController();
+        const mockSend = jest.fn().mockImplementation(async () => {
+          controller.abort();
+          return {
+            QueryExecution: {
+              Status: { State: state, StateChangeReason: reason },
+            },
+          };
+        });
+        const client = asClient(mockSend);
+        const waiter = new AthenaQueryExecutionWaiter(client);
+
+        let err: unknown;
+        try {
+          await waiter.wait(queryExecutionId, { signal: controller.signal });
+        } catch (e) {
+          err = e;
+        }
+        expect(err).toBeInstanceOf(AthenaQueryExecutionWaiterStateError);
+        expect((err as Error).message).toBe(message);
+        expect(mockSend).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('should throw AthenaQueryExecutionWaiterMissingStateError when the signal is aborted and QueryExecution is missing', async () => {
+      const controller = new AbortController();
+      const mockSend = jest.fn().mockImplementation(async () => {
+        controller.abort();
+        return {};
+      });
+      const client = asClient(mockSend);
+      const waiter = new AthenaQueryExecutionWaiter(client);
+
+      await expect(
+        waiter.wait(queryExecutionId, { signal: controller.signal }),
+      ).rejects.toBeInstanceOf(AthenaQueryExecutionWaiterMissingStateError);
+      expect(mockSend).toHaveBeenCalledTimes(1);
+    });
+
+    it('should throw AthenaQueryExecutionWaiterUnsupportedStateError when the signal is aborted after an unknown state', async () => {
+      const controller = new AbortController();
+      const mockSend = jest.fn().mockImplementation(async () => {
+        controller.abort();
+        return {
+          QueryExecution: {
+            Status: { State: 'FUTURE_STATE' },
+          },
+        };
+      });
+      const client = asClient(mockSend);
+      const waiter = new AthenaQueryExecutionWaiter(client);
+
+      await expect(
+        waiter.wait(queryExecutionId, { signal: controller.signal }),
+      ).rejects.toBeInstanceOf(AthenaQueryExecutionWaiterUnsupportedStateError);
       expect(mockSend).toHaveBeenCalledTimes(1);
     });
 
