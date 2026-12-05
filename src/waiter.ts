@@ -115,6 +115,12 @@ const getQueryExecutionBeforeDeadline = async (
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
   try {
+    // `setTimeout(0)` loses to an already settled `send` in `Promise.race`, so a
+    // zero budget has to time out before the call. Otherwise the loop never ends.
+    if (remainingMs === 0) {
+      throw timeoutError();
+    }
+
     const sendPromise = client.send(new GetQueryExecutionCommand({
       QueryExecutionId: queryExecutionId,
     }), {
@@ -181,6 +187,7 @@ export interface AthenaQueryExecutionWaiterOptions {
    * Default wait interval in milliseconds between status checks for `wait()` calls
    * that omit `waitIntervalMs`.
    * Increase for long-running queries to reduce API calls.
+   * Each sleep is capped at the time remaining in the overall timeout.
    * Defaults to `1000` when omitted.
    */
   waitIntervalMs?: number;
@@ -198,6 +205,7 @@ export interface AthenaQueryExecutionWaitOptions {
   /**
    * Wait interval in milliseconds between status checks for this wait.
    * Overrides the waiter's default wait interval when specified.
+   * Each sleep is capped at the time remaining in the overall timeout.
    */
   waitIntervalMs?: number;
   /**
@@ -215,8 +223,9 @@ export interface AthenaQueryExecutionWaitOptions {
  * Repeatedly calls `GetQueryExecution` until the execution becomes
  * `SUCCEEDED`, `FAILED`, or `CANCELLED`. Overall wall-clock time is bounded by
  * `waitOptions.timeoutMs` (or {@link DEFAULT_TIMEOUT_MS}); spacing between status
- * checks is controlled separately by `waitIntervalMs`. An in-flight
- * `GetQueryExecution` is aborted when that deadline is reached or when `signal` aborts.
+ * checks is controlled separately by `waitIntervalMs`. Each sleep is capped at
+ * the time remaining in that timeout. An in-flight `GetQueryExecution` is
+ * aborted when that deadline is reached or when `signal` aborts.
  */
 export class AthenaQueryExecutionWaiter {
 
@@ -287,7 +296,11 @@ export class AthenaQueryExecutionWaiter {
 
       outcome = classifyQueryExecutionWait(res);
       if (shouldContinueWaiting(outcome)) {
-        await delay(waitIntervalMs, signal);
+        // Do not sleep a full `waitIntervalMs` when less than that remains before
+        // the overall deadline. A long interval would otherwise end about one
+        // interval after `timeoutMs`.
+        const remainingMs = Math.max(0, effectiveTimeoutMs - (Date.now() - startTime));
+        await delay(Math.min(waitIntervalMs, remainingMs), signal);
       }
     } while (shouldContinueWaiting(outcome));
 

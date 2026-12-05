@@ -19,7 +19,7 @@ A small library that waits for an AWS Athena query execution to complete. It rep
 
 ## How it works
 
-Pass the query execution ID from `StartQueryExecution` to `wait()`, along with your `AthenaClient`. The waiter calls `GetQueryExecution`, then waits `waitIntervalMs` while the state is **QUEUED** or **RUNNING**.
+Pass the query execution ID from `StartQueryExecution` to `wait()`, along with your `AthenaClient`. The waiter calls `GetQueryExecution`, then waits up to `waitIntervalMs` while the state is **QUEUED** or **RUNNING**. That sleep is capped at the time remaining in the overall timeout.
 
 **SUCCEEDED** is returned. **FAILED** and **CANCELLED** throw `AthenaQueryExecutionWaiterStateError`. If the overall wait exceeds `timeoutMs` or `DEFAULT_TIMEOUT_MS`, including while `GetQueryExecution` has not returned, the waiter aborts that call and throws `AthenaQueryExecutionWaiterTimeoutError`. An aborted `AbortSignal` aborts an in-flight `GetQueryExecution` and throws `AthenaQueryExecutionWaiterAbortedError`.
 
@@ -85,7 +85,7 @@ try {
 | | Meaning |
 |---|--------|
 | **`waitOptions.timeoutMs` / `DEFAULT_TIMEOUT_MS`** | **Overall** wall-clock limit from when `wait()` starts until **SUCCEEDED**, **FAILED**, or **CANCELLED** (or this cap is exceeded). Omit `timeoutMs` to use `DEFAULT_TIMEOUT_MS`. This is **not** how often status is checked. A `GetQueryExecution` call that is still in flight is aborted when this limit is reached. |
-| **`waitIntervalMs`** | Delay **between** `GetQueryExecution` calls. Independent of the overall timeout; a long wait interval still respects `waitOptions.timeoutMs` / `DEFAULT_TIMEOUT_MS`. |
+| **`waitIntervalMs`** | Delay **between** `GetQueryExecution` calls. Independent of the overall timeout; a long wait interval still respects `waitOptions.timeoutMs` / `DEFAULT_TIMEOUT_MS`. Each sleep is capped at the time remaining in that overall timeout. |
 
 Long-running jobs should pass a higher `timeoutMs` when needed:
 
@@ -169,7 +169,7 @@ Passed to `new AthenaQueryExecutionWaiter(client, options?)`.
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `waitIntervalMs` | `number` (optional) | Default milliseconds **between** `GetQueryExecution` calls when `wait()` omits `waitIntervalMs`. Default: `1000`. |
+| `waitIntervalMs` | `number` (optional) | Default milliseconds **between** `GetQueryExecution` calls when `wait()` omits `waitIntervalMs`. Each sleep is capped at the time remaining in the overall timeout. Default: `1000`. |
 
 ### `AthenaQueryExecutionWaitOptions` (`wait()`)
 
@@ -178,7 +178,7 @@ Passed to `wait(queryExecutionId, waitOptions?)`.
 | Option | Type | Description |
 |--------|------|-------------|
 | `timeoutMs` | `number` (optional) | **Overall** wall-clock timeout in ms from the start of `wait()` until a terminal state. An in-flight `GetQueryExecution` is aborted when this limit is reached. Default: `DEFAULT_TIMEOUT_MS` (**2 minutes**). |
-| `waitIntervalMs` | `number` (optional) | Milliseconds **between** status checks for this call. Default: constructor’s `waitIntervalMs` or `1000`. |
+| `waitIntervalMs` | `number` (optional) | Milliseconds **between** status checks for this call. Each sleep is capped at the time remaining in the overall timeout. Default: constructor’s `waitIntervalMs` or `1000`. |
 | `signal` | `AbortSignal` (optional) | When aborted, waiting stops and `AthenaQueryExecutionWaiterAbortedError` is thrown, including during an in-flight `GetQueryExecution`. |
 
 ## Requirements

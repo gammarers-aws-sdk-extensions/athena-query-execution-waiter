@@ -175,6 +175,41 @@ describe('AthenaQueryExecutionWaiter', () => {
       expect(mockSend).toHaveBeenCalled();
     });
 
+    it('should cap the wait interval at the time remaining in the overall timeout', async () => {
+      const timeoutMs = 1000;
+      const waitIntervalMs = 30_000;
+      const mockSend = jest.fn().mockResolvedValue({
+        QueryExecution: {
+          Status: { State: QueryExecutionState.RUNNING },
+        },
+      });
+      const client = asClient(mockSend);
+      const waiter = new AthenaQueryExecutionWaiter(client);
+
+      jest.useFakeTimers();
+      try {
+        const pending = waiter.wait(queryExecutionId, {
+          timeoutMs,
+          waitIntervalMs,
+        }).catch((error: unknown) => error);
+
+        await jest.advanceTimersByTimeAsync(0);
+        expect(mockSend).toHaveBeenCalledTimes(1);
+
+        await jest.advanceTimersByTimeAsync(timeoutMs);
+
+        const err = await pending;
+        expect(err).toBeInstanceOf(AthenaQueryExecutionWaiterTimeoutError);
+        const timeoutErr = err as AthenaQueryExecutionWaiterTimeoutError;
+        expect(timeoutErr.queryExecutionId).toBe(queryExecutionId);
+        expect(timeoutErr.timeoutMs).toBe(timeoutMs);
+        expect(timeoutErr.elapsedTime).toBeGreaterThanOrEqual(timeoutMs);
+        expect(timeoutErr.elapsedTime).toBeLessThan(waitIntervalMs);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('should use waitOptions.timeoutMs when provided', async () => {
       const mockSend = jest.fn().mockResolvedValue({
         QueryExecution: {
