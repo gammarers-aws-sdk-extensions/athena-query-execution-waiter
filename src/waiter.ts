@@ -312,15 +312,8 @@ export class AthenaQueryExecutionWaiter {
     do {
       ensureNotAborted(signal);
 
-      const elapsedTime = Date.now() - startTime;
-      if (elapsedTime > effectiveTimeoutMs) {
-        throw new AthenaQueryExecutionWaiterTimeoutError(
-          queryExecutionId,
-          elapsedTime,
-          effectiveTimeoutMs,
-        );
-      }
-
+      // Zero remaining budget is rejected before GetQueryExecution, including when
+      // the previous sleep fires late.
       const res = await getQueryExecutionBeforeDeadline(
         this.client,
         queryExecutionId,
